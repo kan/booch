@@ -21,6 +21,8 @@ _stub_git() {
   # timeout は外部コマンドで、そのままだと git 関数スタブをバイパスして実 git を呼ぶ。
   # 期間引数を捨てて後続コマンド（git ...）へ委譲し、スタブが効くようにする。
   timeout() { shift; "$@"; }
+  # lib/git.sh の `timeout ... git` は上の timeout スタブ経由でこの関数に届くので、SC2032 は偽陽性
+  # shellcheck disable=SC2032
   git() {
     local sub
     # "-C dir <sub> ..." の <sub> を取る
