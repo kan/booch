@@ -212,7 +212,7 @@ GitHub Actions（`.github/workflows/ci.yml`）で push / pull request ごとに�
   対応しないので、Bash の Code scanning は上記 ShellCheck → SARIF が担う。CodeQL が見るのは GitHub Actions の
   ワークフローと `scripts/tagpr/` の JavaScript で、設定はリポジトリ側にありワークフローのファイルは無い
   （PR の checks に出る `Analyze (...)` / `CodeQL` はこれ）。`scripts/tagpr/` の指摘は、手で直さず
-  kan/tagpr-scripts で直して取り込む（上記「scripts/tagpr の更新」）。
+  kan/tagpr-scripts で直して取り込む（下記「scripts/tagpr の更新」）。
 
 ## 変更の入れ方（PR 運用）
 
