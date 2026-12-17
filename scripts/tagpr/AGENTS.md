@@ -12,14 +12,15 @@
 `scripts/release-*.mjs` を 1 つにまとめたもの）。npm でない repo も
 `release-prepare.mjs --changelog-only` で CHANGELOG の処理だけを使える（Go の roji / notify-slack /
 hokora が使っている）。Tauri の pike / musql は `--cargo src-tauri` で Cargo.lock も揃える。
-CPAN の coveralls-perl / p5-smart-options / p5-web-service-mailgun は、版を Perl モジュールと
-`META.json` に持ち、`master` からリリースする。
+CPAN の coveralls-perl / p5-smart-options / p5-web-service-mailgun / p5-acme-prettycure は、版を
+Perl モジュールと `META.json` に持ち、`master` からリリースする。
 シェルのツールの booch / booch-win は、版をルートの `VERSION` に持つ（`--changelog-only`）。
+全部の取り込み先は、下の「取り込み先へ届ける」の末尾にある。
 
 | ファイル | 呼ぶもの | 役割 |
 |---|---|---|
 | `release-prepare.mjs` | tagpr（`.tagpr` の `postVersionCommand`） | `## [Unreleased]` を `## [X.Y.Z] - <JST の日付>` にし、空の `## [Unreleased]` を置き直し、末尾のリンク定義の先頭にその版のリンクを足す。`package-lock.json` の版を `package.json` に揃える（`--changelog-only` では揃えない）。`--credits` では、ルートの `CREDITS` を `TAGPR_ARTIFACT_DIR/CREDITS`（共通の tagpr.yml の `go-credits` が作る）でバイト列のまま置き換える |
-| `release-notes.mjs` | 共通の publish の workflow（`publish-npm.yml`、`publish-cpan.yml`）と、それを使わない取り込み先の publish のワークフロー | CHANGELOG の 1 つの節の本文を出す。publish 前の存在確認と、GitHub Release の本文に使う。プレリリースのタグ（`vX.Y.Z-*`）では `Unreleased` の節を出す。段落と項目の折り返しは 1 行につなぐ（`unwrapLines`） |
+| `release-notes.mjs` | 共通の publish の workflow（`publish-npm.yml`、`publish-cpan.yml`）、`build-go.yml` の check のジョブと、それを使わない取り込み先の publish のワークフロー | CHANGELOG の 1 つの節の本文を出す。publish 前の存在確認と、GitHub Release の本文に使う。プレリリースのタグ（`vX.Y.Z-*`）では `Unreleased` の節を出す。段落と項目の折り返しは 1 行につなぐ（`unwrapLines`） |
 | `release-pending.mjs` | 共通の workflow（tagpr の前） | 出すものがあるかを判定する。`## [Unreleased]` が空で、最新のタグ（標準入力の ref の一覧から決める）より新しい版の節も無ければ `false`、ほかは `true`。`false` なら workflow は tagpr を走らせず（#13）、draft のリリース PR を閉じる（#14）。`false` に倒すほど閉じる PR が増える |
 | `missed-tags.mjs` | 共通の workflow（tagpr の前） | 打たれなかったタグを探すための CHANGELOG の読み取り。`untagged` は最新のタグより新しい版の節（版のタグが無ければ何も出さない）、`latest` は最新のタグの版、`newest` は標準入力の CHANGELOG のいちばん新しい版を出す。API は workflow が呼び、その版のマージコミットの cancelled の run を再実行する（#4） |
 | `changelog.mjs` | ほかのスクリプトがすべて import する | CHANGELOG の読み方（節の見出し、コードフェンス、末尾のリンク定義）と書き換え方（`stampRelease`）、日付・repo 名の決め方、プレリリースのタグの判定（`isPrereleaseTag`）、`.tagpr` の読み方（`tagprConfig`）。import しても何も実行しない。npm に依存しない |
@@ -167,11 +168,8 @@ git subtree pull -S --prefix=scripts/tagpr https://github.com/kan/tagpr-scripts.
 - **`-S` を付ける。** subtree は `commit-tree` でコミットを作るので、`commit.gpgsign` が
   効かず未署名になる
 - **同じ PR で、共通の workflow を呼ぶ行の SHA を、どれも取り込んだこの repo の commit に上げる。**
-  呼ぶ行は tagpr.yml と tagpr-label.yml にあり、npm と CPAN の repo では publish のワークフローにもある
-  （まだ移していない repo がある。npm は lily / wema-kake / codemirror-lang-raku で、kan/lily#58、
-  kan/wema-kake#74、kan/codemirror-lang-raku#24。CPAN は p5-web-service-mailgun で、
-  kan/p5-web-service-mailgun#32。各 repo のリリースに合わせて移し、問題が出たらそこからこの repo に
-  issue が立つ）。
+  呼ぶ行は tagpr.yml と tagpr-label.yml にあり、npm と CPAN の repo では publish のワークフローに、
+  Go の repo では release のワークフローにもある。
   上げる先は、squash のコミットのメッセージにある `git-subtree-split` の SHA。取り込み先の squash や
   マージのコミットの SHA は、この repo に無いので使えない。
   呼ぶ行は `uses: kan/tagpr-scripts/.github/workflows/<workflow>@<SHA>`。手順は README の「Changing it」。
@@ -191,9 +189,11 @@ git subtree pull -S --prefix=scripts/tagpr https://github.com/kan/tagpr-scripts.
 - 取り込む PR は取り込み先の CHANGELOG に書かない（利用者に届かない）
 - 取り込み先は次のとおり。npm 以外は `--changelog-only` で呼ぶ
   - npm: lily / wema / wema-kake / codemirror-lang-raku
-  - CPAN: coveralls-perl / p5-smart-options / p5-web-service-mailgun
+  - CPAN: coveralls-perl / p5-smart-options / p5-web-service-mailgun / p5-acme-prettycure
   - Go: roji / notify-slack / hokora。Tauri: pike / musql。シェル: booch / booch-win。
     vue-preview（バイナリを GitHub Release に添付する。版はタグだけで持つ）
+  - game は版を `package.json` に持ち、`--changelog-only` を付けずに呼ぶが、npm へは出さない
+    （GitHub Release だけを作る）
   - roji は自分のラッパー（`scripts/release-prepare.sh`。CREDITS を置き換える）から呼ぶ
   - notify-slack と hokora は `.tagpr` の `postVersionCommand` から直接呼ぶ。hokora は tagpr の後の
     ジョブで `sdk/vX.Y.Z` のタグも同じコミットに打つ
@@ -218,10 +218,4 @@ issue #1）。`--changelog-only` が npm でない repo の入り口。
 
 issue を読まずに着手しない。進める順はユーザーと決める。
 
-- #17: Go の取り込み先（roji / notify-slack / hokora）の release を共通の workflow にする。
-  3 repo の揃えは済み、設計は #17 のコメント。build-go.yml / release-go.yml / tagpr.yml の
-  `go-credits` / `release-prepare.mjs --credits` を入れた後、notify-slack → hokora → roji の順に
-  切り替え、各 repo で 1 回ずつリリースを通す
-- #18: tagpr-label.yml を `pull_request` で呼ぶ形に変えた（sandbox で確かめた）。残りは
-  取り込み先への配布。各 repo で subtree pull し、呼ぶ側の `on:` を `pull_request` に変え、
-  README / CLAUDE.md の手順を合わせる
+今は無い（2026-12-16 に #17 と #18 を閉じた時点）。
