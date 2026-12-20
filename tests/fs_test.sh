@@ -44,6 +44,30 @@ test_symlink_skips_when_target_same() {
   rm -rf "$d"
 }
 
+# src も今のリンク先も親ディレクトリごと無いとき、別の場所を指すリンクは張り替え、2 回目は
+# 「symlink 済み」になる（#50）。
+test_symlink_updates_when_both_targets_unresolvable() {
+  local d out; d=$(mktemp -d)
+  ln -s "$d/none-a/x" "$d/dest"
+  out=$(booch_symlink "$d/none-b/y" "$d/dest")
+  assert_contains "$out" "symlink 更新"
+  assert_eq "$d/none-b/y" "$(readlink "$d/dest")"
+  out=$(booch_symlink "$d/none-b/y" "$d/dest")
+  assert_contains "$out" "symlink 済み"
+  assert_eq "$d/none-b/y" "$(readlink "$d/dest")"
+  rm -rf "$d"
+}
+
+# 文字列が違っても、解決後のパスが同じなら張り替えない（src が symlink の親を経由する場合）。
+test_symlink_skips_when_resolved_path_same() {
+  local d out; d=$(mktemp -d)
+  mkdir "$d/real"; : > "$d/real/a"; ln -s "$d/real" "$d/alias"; ln -s "$d/real/a" "$d/dest"
+  out=$(booch_symlink "$d/alias/a" "$d/dest")
+  assert_contains "$out" "symlink 済み"
+  assert_eq "$d/real/a" "$(readlink "$d/dest")"
+  rm -rf "$d"
+}
+
 # 実体ファイルがあるときは .bak へ退避してから symlink を張る。
 test_symlink_backs_up_real_file() {
   local d; d=$(mktemp -d)
