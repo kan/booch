@@ -18,11 +18,14 @@
 #   dest が symlink でない実体         → <dest>.bak へ退避してから張る
 #   dest が無い                        → 親ディレクトリを作って張る
 booch_symlink() { # src dest
-  local src=$1 dest=$2
+  local src=$1 dest=$2 resolved
   if [ -L "$dest" ]; then
     # 解決後どうしのパスで比較する。生 src と readlink -f(dest) を比べると、src が
     # symlink 親配下や相対パスのとき毎回「更新」になり冪等性が崩れるため。
-    if [ "$(readlink -f "$dest" 2>/dev/null)" = "$(readlink -f "$src" 2>/dev/null)" ]; then
+    # 親ディレクトリごと無いパスは解決できず、結果が空になる。空どうしを一致と見なさないよう、
+    # 解決できたときだけ比べる。解決できないリンクは、リンクの文字列が src と同じなら配置済みとする。
+    if [ "$(readlink "$dest")" = "$src" ] \
+      || { resolved=$(readlink -f "$dest" 2>/dev/null) && [ "$resolved" = "$(readlink -f "$src" 2>/dev/null)" ]; }; then
       echo "symlink 済み: $dest"
     else
       ln -sfn "$src" "$dest"
