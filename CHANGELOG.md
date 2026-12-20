@@ -5,6 +5,8 @@ booch の変更履歴。書式は [Keep a Changelog](https://keepachangelog.com/
 
 ## [Unreleased]
 
+## [1.21.3] - 2026-12-20
+
 ### Fixed
 
 - `booch_set_toml_key` が、複数行の配列の `[` で始まる行をセクションの見出しと取り違え、配列の途中にキーを
@@ -758,6 +760,7 @@ booch の変更履歴。書式は [Keep a Changelog](https://keepachangelog.com/
 - ドキュメント: README.md / CLAUDE.md / SECURITY.md、`VERSION`、外部依存のないユニット
   テストとランナースモーク、GitHub Actions（構文 / shellcheck / テスト / スモーク）
 
+[1.21.3]: https://github.com/kan/booch/releases/tag/v1.21.3
 [1.21.2]: https://github.com/kan/booch/releases/tag/v1.21.2
 [1.21.1]: https://github.com/kan/booch/releases/tag/v1.21.1
 [1.21.0]: https://github.com/kan/booch/releases/tag/v1.21.0
