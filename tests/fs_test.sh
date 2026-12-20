@@ -167,6 +167,103 @@ model = "sectioned"' "$(cat "$f")"
   rm -f "$f"
 }
 
+# 配列の要素の行（`[` で始まる）をセクションヘッダと取り違えず、配列の途中へ挿入しない（#49）。
+test_toml_does_not_insert_into_multiline_array() {
+  local f; f=$(mktemp)
+  printf 'matrix = [\n  ["a", "b"],\n]\n' > "$f"
+  booch_set_toml_key "$f" model '"x"'
+  assert_eq 'matrix = [
+  ["a", "b"],
+]
+model = "x"' "$(cat "$f")"
+  rm -f "$f"
+}
+
+# 複数行の配列より後ろにあるキーも置換の対象になる。
+test_toml_updates_key_after_multiline_array() {
+  local f; f=$(mktemp)
+  printf 'matrix = [\n  ["a"],\n]\nmodel = "old"\n[s]\nmodel = "sectioned"\n' > "$f"
+  booch_set_toml_key "$f" model '"new"'
+  assert_eq 'matrix = [
+  ["a"],
+]
+model = "new"
+[s]
+model = "sectioned"' "$(cat "$f")"
+  rm -f "$f"
+}
+
+# 複数行の値の置換は、値の全行を置き換える（続きの行を残さない）。
+test_toml_replaces_whole_multiline_value() {
+  local f; f=$(mktemp)
+  printf 'matrix = [\n  ["a"],\n]\nb = 2\n' > "$f"
+  booch_set_toml_key "$f" matrix '[]'
+  assert_eq 'matrix = []
+b = 2' "$(cat "$f")"
+  rm -f "$f"
+}
+
+# 文字列とコメントの中の括弧や引用符は、値の範囲の判定に数えない。
+test_toml_ignores_brackets_in_strings_and_comments() {
+  local f before; f=$(mktemp)
+  before=$(cat <<'TOML'
+a = "[" # ["
+b = '\' # [
+c = "\"["
+d = [
+  "]", # ]
+  ["x"],
+]
+e = """
+[not-a-header]
+model = "in string"
+"quoted\""""
+f = '''
+[not-a-header]
+\'''
+TOML
+)
+  printf '%s\n[s]\nx = 1\n' "$before" > "$f"
+  booch_set_toml_key "$f" model '"new"'
+  assert_eq "$before"'
+model = "new"
+[s]
+x = 1' "$(cat "$f")"
+  rm -f "$f"
+}
+
+# 値のバックスラッシュをエスケープとして解釈せず、渡したとおりに書く（#49）。
+test_toml_value_keeps_backslashes() {
+  local f; f=$(mktemp)
+  booch_set_toml_key "$f" path '"C:\\tmp"'
+  assert_eq 'path = "C:\\tmp"' "$(cat "$f")"
+  rm -f "$f"
+}
+
+# 閉じていない値があるときは、続きを消さないよう、書き換えずに失敗する。
+test_toml_unclosed_value_fails_without_writing() {
+  local f rc; f=$(mktemp)
+  printf 'a = [\nb = 2\n' > "$f"
+  if booch_set_toml_key "$f" a '1' 2>/dev/null; then rc=0; else rc=$?; fi
+  assert_status 1 "$rc"
+  assert_eq 'a = [
+b = 2' "$(cat "$f")"
+  rm -f "$f"
+}
+
+# ジョブと同じく、関数定義だけを渡した別プロセスでも動く。
+test_toml_works_with_function_definitions_only() {
+  local f; f=$(mktemp)
+  printf 'm = [\n  [1],\n]\n' > "$f"
+  { declare -f; printf 'booch_set_toml_key %q k 1\n' "$f"; } > "$f.sh"
+  bash "$f.sh"
+  assert_eq 'm = [
+  [1],
+]
+k = 1' "$(cat "$f")"
+  rm -f "$f" "$f.sh"
+}
+
 # --- 壊れ symlink の列挙・削除 ---
 # root 直下の壊れリンクだけを "dest\ttarget" で列挙する（生きたリンク・非リンクは除外）。
 test_broken_symlinks_lists_only_broken() {
