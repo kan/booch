@@ -5,6 +5,12 @@ booch の変更履歴。書式は [Keep a Changelog](https://keepachangelog.com/
 
 ## [Unreleased]
 
+### Added
+
+- `lib/claude.sh` に `booch_claude_plugins_ensure` と `booch_claude_marketplaces_ensure` を追加した。
+  複数の plugin / marketplace をまとめて受け取り、一覧を取る `claude` の起動を個数に比例させない
+  （plugin は更新の前後で 1 回ずつ、marketplace は 1 回）。更新の確認は従来どおり全 plugin に対して行う
+
 ## [1.21.3] - 2026-12-20
 
 ### Fixed

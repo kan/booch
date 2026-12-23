@@ -10,6 +10,11 @@
 #   booch_claude_marketplace_update_all                     #   〃（内訳が要るなら下を名前ごとに）
 #   booch_claude_marketplace_update <marketplace>           #   〃
 #   booch_claude_plugin_ensure <plugin>@<marketplace>   # outcome を stdout に 1 行返す
+#   booch_claude_marketplaces_ensure <source>...        # 複数をまとめて。失敗だけを 1 行ずつ返す
+#   booch_claude_plugins_ensure <plugin>@<marketplace>...   # 複数をまとめて。outcome を 1 行ずつ返す
+#
+# marketplace や plugin が複数あるなら、まとめて渡す方（booch_claude_marketplaces_ensure /
+# booch_claude_plugins_ensure）を使う。一覧を取る claude の起動が個数に比例しない。
 #
 # booch_claude_ensure / booch_claude_plugin_ensure は導入結果を stdout にタブ区切り 1 行
 # "<status>\t<old>\t<new>"（status= installed|updated|current）で返す。利用側（ジョブ）は
@@ -144,6 +149,23 @@ booch_claude_marketplace_ensure() { # source (owner/repo)
   _booch_claude_run_reported plugin marketplace add "$src"
 }
 
+# 複数の marketplace をまとめて冪等に追加する。登録済みの一覧を取る claude の起動は 1 回で済む。
+# 追加に失敗したものだけを "<source>\t<理由>" で stdout に 1 行ずつ出し、残りを続ける。
+# 1 つでも失敗があれば最後に非 0 を返す。
+booch_claude_marketplaces_ensure() { # source...
+  [ "$#" -gt 0 ] || return 0
+  local list src reason rc=0
+  list=$(booch_claude_run plugin marketplace list 2>/dev/null) || true
+  for src in "$@"; do
+    case "$list" in *"($src)"*) continue ;; esac
+    if ! reason=$(_booch_claude_run_reported plugin marketplace add "$src"); then
+      printf '%s\t%s\n' "$src" "$reason"
+      rc=1
+    fi
+  done
+  return "$rc"
+}
+
 # marketplace を 1 つ更新する。**どれが失敗したかを報告したい呼び出し側は、update_all では
 # なくこちらを名前ごとに呼ぶ**（update_all は 1 つでも壊れていれば非 0 になるが、内訳は
 # 呼び出し側から判別できない）。失敗時は理由 1 行を stdout に出して非 0。
@@ -161,17 +183,22 @@ booch_claude_marketplace_update_all() {
 # plugin が導入済みか。list の "❯ <plugin@source>" 行の id を完全一致で判定する
 # （非アンカー部分一致だと @foo が @foo2 を誤検出するため awk で第 2 フィールド一致）。
 booch_claude_plugin_installed() { # plugin@source
-  booch_claude_run plugin list 2>/dev/null \
-    | awk -v p="$1" '$1=="❯" && $2==p {found=1} END{exit !found}'
+  _booch_claude_plugin_in_list "$(booch_claude_run plugin list 2>/dev/null)" "$1"
+}
+_booch_claude_plugin_in_list() { # plugin-list-output plugin@source
+  awk -v p="$2" '$1=="❯" && $2==p {found=1} END{exit !found}' <<< "$1"
 }
 
 # plugin の導入バージョン。"❯" 行で対象ブロックかを判定（別ブロックに入ったら解除）し、
 # 対象ブロック内の最初の "Version:" 行の値を返す（Version 行が無いブロックで次の版を拾わない）。
 booch_claude_plugin_version() { # plugin@source
-  booch_claude_run plugin list 2>/dev/null | awk -v p="$1" '
+  _booch_claude_plugin_version_in_list "$(booch_claude_run plugin list 2>/dev/null)" "$1"
+}
+_booch_claude_plugin_version_in_list() { # plugin-list-output plugin@source
+  awk -v p="$2" '
     $1=="❯" { found = ($2==p) }
     found && $1=="Version:" { print $2; exit }
-  '
+  ' <<< "$1"
 }
 
 # plugin を冪等に用意する。導入済みなら update（失敗は致命でない）、未導入なら install。
@@ -197,6 +224,62 @@ booch_claude_plugin_ensure() { # plugin@source -> "<status>\t<old>\t<new>"
     status=installed
   fi
   printf '%s\t%s\t%s\n' "$status" "$old" "$new"
+}
+
+# `plugin list` の出力。失敗したら 1 回だけ取り直し、それでも失敗なら非 0（理由は stderr に出る）。
+# まとめて処理する側は 1 回の一覧で全 plugin を判定するので、一時的な失敗の影響が全件に及ぶ。
+_booch_claude_plugin_list_output() {
+  local out
+  out=$(booch_claude_run plugin list) || out=$(booch_claude_run plugin list) || return 1
+  printf '%s\n' "$out"
+}
+
+# 複数の plugin をまとめて冪等に用意する。1 個ずつの booch_claude_plugin_ensure は plugin ごとに
+# `plugin list` を 3 回起動するので、個数が増えると claude の起動時間が大半になる。こちらは一覧を
+# 導入/更新の前後で 1 回ずつだけ取る。更新の確認（plugin update）は省かず、全 plugin に対して行う。
+# 結果は引数の順に 1 行ずつ "<plugin@source>\t<status>\t<old>\t<new>" で stdout に出す
+# （status= installed|updated|current|failed）。install に失敗した plugin は failed の行にして残りを
+# 続け、1 つでも failed があれば最後に非 0 を返す。update 失敗の扱いと、導入コマンドの出力を
+# stderr へ寄せる規約は booch_claude_plugin_ensure と同じ。
+# plugin 同士は並列にしない（同じ config dir の導入記録を書き換えるため）。
+# 一覧の取得に失敗したら、全 plugin を failed の行にして非 0 を返す（空の一覧と同じに扱うと、
+# 導入済みを未導入と取り違えたり、版が空に変わったと報告したりする）。更新前の一覧が取れない
+# ときは、導入も更新もしない。
+booch_claude_plugins_ensure() { # plugin@source... -> "<plugin@source>\t<status>\t<old>\t<new>"
+  [ "$#" -gt 0 ] || return 0
+  local before after plugin old new status rc=0
+  local -A failed=()
+  if ! before=$(_booch_claude_plugin_list_output); then
+    printf '%s\tfailed\t\t\n' "$@"
+    return 1
+  fi
+  for plugin in "$@"; do
+    if _booch_claude_plugin_in_list "$before" "$plugin"; then
+      booch_claude_run plugin update "$plugin" >/dev/null 2>&1 || true
+    else
+      booch_claude_run plugin install "$plugin" >&2 || { failed[$plugin]=1; rc=1; }
+    fi
+  done
+  if ! after=$(_booch_claude_plugin_list_output); then
+    printf '%s\tfailed\t\t\n' "$@"
+    return 1
+  fi
+  for plugin in "$@"; do
+    old=""; new=""
+    if [ -n "${failed[$plugin]:-}" ]; then
+      status=failed
+    else
+      new=$(_booch_claude_plugin_version_in_list "$after" "$plugin")
+      if _booch_claude_plugin_in_list "$before" "$plugin"; then
+        old=$(_booch_claude_plugin_version_in_list "$before" "$plugin")
+        if [ "$old" = "$new" ]; then status=current; else status=updated; fi
+      else
+        status=installed
+      fi
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$plugin" "$status" "$old" "$new"
+  done
+  return "$rc"
 }
 
 # --- 列挙・削除・MCP 登録のプリミティブ（autoremove / MCP 再登録で使う）---------------

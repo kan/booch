@@ -372,6 +372,96 @@ test_claude_plugin_ensure_install_failure_returns_error_without_output() {
   assert_eq "" "$out" "失敗時は outcome を出さない"
 }
 
+# --- 複数をまとめて用意する版 ---
+# 引数の順に outcome を出し、install の失敗は failed の行にして残りを続ける。一覧の取得は
+# 個数によらず前後 1 回ずつ（個数に比例させない、がこの関数の目的なので回数も固定する）。
+test_claude_plugins_ensure_reports_each_and_lists_twice() {
+  local d; d=$(mktemp -d)
+  printf '1.0.0' > "$d/up@m"; printf '3.0.0' > "$d/same@m"
+  booch_claude_run() {
+    local f
+    printf '%s\n' "$*" >> "$d/calls"
+    case "$*" in
+      "plugin list")
+        for f in "$d"/*@m; do printf '  ❯ %s\n    Version: %s\n' "${f##*/}" "$(cat "$f")"; done ;;
+      "plugin update up@m") printf '1.1.0' > "$d/up@m" ;;
+      "plugin install new@m") echo "Installing..."; printf '2.0.0' > "$d/new@m" ;;
+      "plugin install bad@m") return 1 ;;
+    esac
+  }
+  local out rc calls
+  if out=$(booch_claude_plugins_ensure bad@m up@m new@m same@m 2>/dev/null); then rc=0; else rc=$?; fi
+  calls=$(cat "$d/calls"); rm -rf "$d"
+  assert_status 1 "$rc" "failed があれば非 0"
+  assert_eq "$(printf 'bad@m\tfailed\t\t\nup@m\tupdated\t1.0.0\t1.1.0\nnew@m\tinstalled\t\t2.0.0\nsame@m\tcurrent\t3.0.0\t3.0.0')" "$out"
+  assert_eq "2" "$(grep -c '^plugin list$' <<< "$calls")" "plugin list の起動回数"
+  assert_contains "$calls" "plugin update same@m" "版が同じ plugin も更新を確認する"
+}
+# update の失敗は許容し（current）、全体も成功のまま。
+test_claude_plugins_ensure_tolerates_update_failure() {
+  booch_claude_run() {
+    case "$*" in "plugin list") printf '  ❯ a@m\n    Version: 1.0.0\n' ;; *) return 1 ;; esac
+  }
+  local out rc
+  if out=$(booch_claude_plugins_ensure a@m); then rc=0; else rc=$?; fi
+  assert_status 0 "$rc"
+  assert_eq "$(printf 'a@m\tcurrent\t1.0.0\t1.0.0')" "$out"
+}
+# 一覧の取得失敗を「何も入っていない」「版が空になった」と取り違えない。n 回目の list を失敗させる。
+_claude_list_failing_at() { # calls-file n...
+  local calls=$1; shift
+  _FAIL_CALLS=$calls; _FAIL_AT=" $* "
+  booch_claude_run() {
+    printf '%s\n' "$*" >> "$_FAIL_CALLS"
+    [ "$*" = "plugin list" ] || return 0
+    case "$_FAIL_AT" in *" $(grep -c '^plugin list$' "$_FAIL_CALLS") "*) return 1 ;; esac
+    printf '  ❯ a@m\n    Version: 1.0.0\n'
+  }
+}
+test_claude_plugins_ensure_retries_list_once() {
+  local cap; cap=$(mktemp); _claude_list_failing_at "$cap" 1 3
+  assert_eq "$(printf 'a@m\tcurrent\t1.0.0\t1.0.0')" "$(booch_claude_plugins_ensure a@m)"
+  rm -f "$cap"
+}
+test_claude_plugins_ensure_changes_nothing_when_first_list_fails() {
+  local cap out rc; cap=$(mktemp); _claude_list_failing_at "$cap" 1 2
+  if out=$(booch_claude_plugins_ensure a@m b@m); then rc=0; else rc=$?; fi
+  assert_status 1 "$rc"
+  assert_eq "$(printf 'a@m\tfailed\t\t\nb@m\tfailed\t\t')" "$out"
+  assert_not_contains "$(cat "$cap")" "install" "導入済みかもしれないものを install しない"
+  rm -f "$cap"
+}
+test_claude_plugins_ensure_reports_failed_when_last_list_fails() {
+  local cap out rc; cap=$(mktemp); _claude_list_failing_at "$cap" 2 3
+  if out=$(booch_claude_plugins_ensure a@m); then rc=0; else rc=$?; fi
+  rm -f "$cap"
+  assert_status 1 "$rc"
+  assert_eq "$(printf 'a@m\tfailed\t\t')" "$out"
+}
+test_claude_plugins_ensure_without_args_runs_nothing() {
+  booch_claude_run() { echo called; }
+  assert_eq "" "$(booch_claude_plugins_ensure)"
+  assert_eq "" "$(booch_claude_marketplaces_ensure)"
+}
+# 未登録のものだけを add し、失敗は "<source>\t<理由>" で返して残りを続ける。
+# foo/bar が登録済みの (foo/bar-baz) に一致しないことも見る。
+test_claude_marketplaces_ensure_adds_missing_and_reports_failures() {
+  local cap; cap=$(mktemp)
+  booch_claude_run() {
+    printf '%s\n' "$*" >> "$cap"
+    case "$*" in
+      "plugin marketplace list") printf '  ❯ x\n    Source: GitHub (foo/bar-baz)\n' ;;
+      "plugin marketplace add foo/bad") echo "✘ not found"; return 1 ;;
+    esac
+  }
+  local out rc calls
+  if out=$(booch_claude_marketplaces_ensure foo/bar-baz foo/bad foo/bar 2>/dev/null); then rc=0; else rc=$?; fi
+  calls=$(cat "$cap"); rm -f "$cap"
+  assert_status 1 "$rc"
+  assert_eq "$(printf 'foo/bad\tnot found')" "$out"
+  assert_eq "$(printf 'plugin marketplace list\nplugin marketplace add foo/bad\nplugin marketplace add foo/bar')" "$calls"
+}
+
 # --- 列挙・削除・MCP プリミティブ（autoremove / 再登録で使う）---
 test_claude_plugin_list_returns_names() {
   booch_claude_run() { case "$*" in "plugin list") printf '  ❯ acme-tools@acme\n    Version: 1.0.0\n  ❯ codex@openai-codex\n    Version: 2.0.0\n' ;; esac; }
