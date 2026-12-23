@@ -5,6 +5,8 @@ booch の変更履歴。書式は [Keep a Changelog](https://keepachangelog.com/
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-23
+
 ### Added
 
 - `lib/claude.sh` に `booch_claude_plugins_ensure` と `booch_claude_marketplaces_ensure` を追加した。
@@ -766,6 +768,7 @@ booch の変更履歴。書式は [Keep a Changelog](https://keepachangelog.com/
 - ドキュメント: README.md / CLAUDE.md / SECURITY.md、`VERSION`、外部依存のないユニット
   テストとランナースモーク、GitHub Actions（構文 / shellcheck / テスト / スモーク）
 
+[1.22.0]: https://github.com/kan/booch/releases/tag/v1.22.0
 [1.21.3]: https://github.com/kan/booch/releases/tag/v1.21.3
 [1.21.2]: https://github.com/kan/booch/releases/tag/v1.21.2
 [1.21.1]: https://github.com/kan/booch/releases/tag/v1.21.1
