@@ -17,7 +17,7 @@ permissions: {}
 jobs:
   rebuild:
     # tagpr.yml と同じ commit を呼ぶ（scripts/tagpr/ に取り込んだ commit）。
-    uses: kan/tagpr-scripts/.github/workflows/tagpr-label.yml@968ba72f278712042151d6b3b1e269e6eae3e1f1
+    uses: kan/tagpr-scripts/.github/workflows/tagpr-label.yml@1565578aea2e9f1edd6c32292d782e267e46cadf
     permissions:
       actions: write        # tagpr.yml を起動する
       pull-requests: write  # リリース PR を draft にする
